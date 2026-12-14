@@ -18,6 +18,28 @@ export function isDayEditable(
   return isDateInCycle(cycle, dateISO) && dateISO === today;
 }
 
+export function historyDay(
+  checkins: DailyCheckin[],
+  challenges: Challenge[],
+  name: DisplayName,
+  date: string
+) {
+  const byChallenge = new Map(
+    checkins.filter((row) => row.date === date && row.user_id === USER_IDS[name])
+      .map((row) => [row.challenge_id, row])
+  );
+  const entries = challenges.flatMap((challenge) => {
+    const applies = challengeAppliesTo(challenge, name);
+    const checkin = byChallenge.get(challenge.id);
+    return applies || checkin ? [{ challenge, applies, checkin }] : [];
+  });
+  return {
+    entries,
+    done: entries.filter(({ checkin }) => checkin?.status === "completed").length,
+    total: entries.length,
+  };
+}
+
 export function assertCheckinAllowed(
   cycle: ChallengeCycle,
   challenge: Challenge | undefined,

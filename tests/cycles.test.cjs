@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { cycleDates, cycleEndDate } = require("../node_modules/.cache/thirty-days-tests/dates.js");
-const { assertCheckinAllowed, checkinsToCsv } = require("../node_modules/.cache/thirty-days-tests/insights.js");
+const { assertCheckinAllowed, checkinsToCsv, historyDay } = require("../node_modules/.cache/thirty-days-tests/insights.js");
 const { localDb } = require("../node_modules/.cache/thirty-days-tests/local-db.js");
 const { USER_IDS } = require("../node_modules/.cache/thirty-days-tests/types.js");
 
@@ -52,6 +52,27 @@ test("photo-required completion rejects a check-in without proof", () => {
 test("CSV preserves quoting and neutralizes spreadsheet formulas", () => {
   const csv = checkinsToCsv(cycle, [{ ...gym, title: '=1+"x",y' }], []);
   assert.equal(csv.split("\n")[1], `2026-10-31,"'=1+""x"",y",Ali,pending,`);
+});
+
+test("history includes the selected profile's recorded check-ins despite later settings changes", () => {
+  const challenges = [
+    { ...gym, id: "disabled", enabled: false },
+    { ...gym, id: "reassigned", applies_to: "hajar" },
+    { ...gym, id: "still-enabled" },
+  ];
+  const input = { cycle_id: cycle.id, date: cycle.start_date, user_id: USER_IDS.Ali, status: "completed" };
+  const checkins = [
+    { ...input, challenge_id: "disabled", status: "pending" },
+    { ...input, challenge_id: "reassigned" },
+  ];
+  const day = historyDay(checkins, challenges, "Ali", cycle.start_date);
+  assert.deepEqual(day.entries.map(({ challenge, applies }) => [challenge.id, applies]), [
+    ["disabled", false], ["reassigned", false], ["still-enabled", true],
+  ]);
+  assert.equal(day.done, 1);
+  assert.equal(day.total, 3);
+  assert.equal(historyDay(checkins, challenges, "Ali", cycle.end_date).total, 1);
+  assert.equal(historyDay(checkins, challenges, "Hajar", cycle.start_date).done, 0);
 });
 
 test("local rollover and reset preserve archived check-ins", () => {

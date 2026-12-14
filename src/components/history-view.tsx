@@ -8,8 +8,8 @@ import {
   cycleDayNumber,
   formatDayLabel,
 } from "@/lib/dates";
-import { dayProgress, getCheckin, statusOf } from "@/lib/stats";
-import { challengeNeedsProof, isDayEditable } from "@/lib/insights";
+import { getCheckin } from "@/lib/stats";
+import { challengeNeedsProof, historyDay, isDayEditable } from "@/lib/insights";
 import type { CycleData } from "@/hooks/use-cycle-data";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -146,13 +146,15 @@ function HistoryDays({
       ? today
       : (today > cycle.end_date ? cycle.end_date : cycle.start_date);
 
-  const mine = useMemo(
-    () => challenges.filter((c) => challengeAppliesTo(c, displayName)),
-    [challenges, displayName]
+  const daySummaries = useMemo(
+    () => new Map(dates.map((date) => [date, historyDay(checkins, challenges, displayName, date)])),
+    [dates, checkins, challenges, displayName]
   );
 
   const editable = isDayEditable(cycle, activeDate, today);
-  const progress = dayProgress(checkins, challenges, displayName, activeDate);
+  const progress = daySummaries.get(activeDate);
+  if (!progress) return null;
+  const otherName: DisplayName = displayName === "Ali" ? "Hajar" : "Ali";
 
   const onStatus = async (
     challengeId: string,
@@ -182,9 +184,8 @@ function HistoryDays({
 
       <div className="overflow-x-auto pb-1">
         <div className="flex min-w-max gap-2">
-          {dates.map((date) => {
+          {Array.from(daySummaries, ([date, p]) => {
             const n = cycleDayNumber(cycle, date);
-            const p = dayProgress(checkins, challenges, displayName, date);
             const isSelected = date === activeDate;
             const isToday = date === today;
             return (
@@ -236,15 +237,12 @@ function HistoryDays({
         </div>
 
         <ul className="mt-4 space-y-3">
-          {mine.map((challenge) => {
-            const status = statusOf(checkins, challenge.id, userId, activeDate);
-            const proof = getCheckin(checkins, challenge.id, userId, activeDate)?.proof_url;
+          {progress.entries.map(({ challenge, applies, checkin }) => {
+            const status = checkin?.status ?? "pending";
+            const proof = checkin?.proof_url;
             const target = proteinTarget(challenge, displayName);
-            const otherName: DisplayName = displayName === "Ali" ? "Hajar" : "Ali";
-            const otherApplies = challengeAppliesTo(challenge, otherName);
-            const otherStatus = otherApplies
-              ? statusOf(checkins, challenge.id, USER_IDS[otherName], activeDate)
-              : null;
+            const otherCheckin = getCheckin(checkins, challenge.id, USER_IDS[otherName], activeDate);
+            const otherStatus = otherCheckin?.status ?? (challengeAppliesTo(challenge, otherName) ? "pending" : null);
 
             return (
               <li key={challenge.id} className="border-t border-[var(--line)] pt-3 first:border-t-0 first:pt-0">
@@ -271,7 +269,7 @@ function HistoryDays({
                     className="mt-3 max-h-48 w-full rounded-xl object-cover"
                   />
                 )}
-                {editable && (
+                {editable && applies && (
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <Button
                       size="sm"
