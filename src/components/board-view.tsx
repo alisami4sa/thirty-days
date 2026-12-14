@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import type { DisplayName } from "@/lib/types";
 import { challengeAppliesTo, proteinTarget, USER_IDS } from "@/lib/types";
-import { cycleDates, cycleDayNumber, cycleTotalDays, todayISO } from "@/lib/dates";
+import { cycleDates, cycleDayNumber, cycleTotalDays } from "@/lib/dates";
 import { completionRate, currentStreak, dayProgress, statusOf } from "@/lib/stats";
 import type { CycleData } from "@/hooks/use-cycle-data";
 import { StatusDot } from "@/components/status-badge";
@@ -17,8 +17,7 @@ export function BoardView({
   data: CycleData;
   displayName: DisplayName;
 }) {
-  const { cycle, challenges, checkins, refresh } = data;
-  const today = todayISO();
+  const { cycle, challenges, checkins, refresh, today } = data;
 
   const dates = useMemo(() => (cycle ? cycleDates(cycle) : []), [cycle]);
   const enabled = useMemo(() => challenges.filter((c) => c.enabled), [challenges]);

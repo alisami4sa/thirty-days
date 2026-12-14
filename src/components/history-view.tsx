@@ -1,16 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { DisplayName } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Challenge, ChallengeCycle, DailyCheckin, DisplayName } from "@/lib/types";
 import { challengeAppliesTo, proteinTarget, USER_IDS } from "@/lib/types";
 import {
   cycleDates,
   cycleDayNumber,
   formatDayLabel,
-  todayISO,
 } from "@/lib/dates";
-import { dayProgress, statusOf } from "@/lib/stats";
-import { isDayEditable } from "@/lib/insights";
+import { dayProgress, getCheckin, statusOf } from "@/lib/stats";
+import { challengeNeedsProof, isDayEditable } from "@/lib/insights";
 import type { CycleData } from "@/hooks/use-cycle-data";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -22,39 +21,135 @@ export function HistoryView({
   data,
   displayName,
   userId,
+  onOpenToday,
 }: {
   data: CycleData;
   displayName: DisplayName;
   userId: string;
+  onOpenToday: () => void;
 }) {
-  const { cycle, challenges, checkins, setCheckin, refresh } = data;
-  const today = todayISO();
-  const dates = useMemo(() => (cycle ? cycleDates(cycle) : []), [cycle]);
-  const [selected, setSelected] = useState(today);
+  const { cycle, cycles, readCycle, refresh } = data;
+  const [selectedId, setSelectedId] = useState("");
+  const selectedCycle = cycles.find((c) => c.id === selectedId) ?? cycle ?? cycles[0];
+  const archiveId = selectedCycle?.status === "archived" ? selectedCycle.id : undefined;
+  const [archive, setArchive] = useState<
+    { id: string; entries: Awaited<ReturnType<typeof readCycle>> } | { id: string; error: string } | null
+  >(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!archiveId) return;
+    let cancelled = false;
+    readCycle(archiveId).then(
+      (entries) => { if (!cancelled) setArchive({ id: archiveId, entries }); },
+      () => { if (!cancelled) setArchive({ id: archiveId, error: "Could not load this cycle." }); },
+    );
+    return () => { cancelled = true; };
+  }, [archiveId, readCycle, attempt]);
+
+  const refreshHistory = useCallback(async () => {
+    if (archiveId) {
+      setArchive(null);
+      setAttempt((n) => n + 1);
+    }
+    await refresh();
+  }, [archiveId, refresh]);
+
+  if (!selectedCycle) {
+    return (
+      <div className="rounded-2xl border border-dashed border-[var(--line)] px-5 py-10 text-center">
+        <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--ink)]">No history</h2>
+        <p className="mt-2 text-sm text-[var(--muted)]">Start a cycle from Settings.</p>
+      </div>
+    );
+  }
+
+  const archived = archiveId && archive?.id === archiveId ? archive : null;
+  const entries = archiveId ? archived && "entries" in archived ? archived.entries : null : data;
+  return (
+    <div className="space-y-6 pb-28">
+      <header>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
+            History · {selectedCycle.name}
+          </p>
+          <RefreshButton onRefresh={refreshHistory} />
+        </div>
+        <h1 className="mt-2 font-[family-name:var(--font-display)] text-4xl tracking-tight text-[var(--ink)]">
+          Browse days
+        </h1>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          {archiveId ? "Archived cycles are read-only." : "Past days lock after midnight. Only today stays editable."}
+        </p>
+        {cycles.length > 1 && (
+          <label className="mt-4 block text-sm font-medium">
+            Cycle
+            <select
+              className="mt-1 block w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2"
+              value={selectedCycle.id}
+              onChange={(event) => {
+                setArchive(null);
+                setSelectedId(event.target.value);
+              }}
+            >
+              {cycles.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} · {c.start_date} ({c.status})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </header>
+      {entries ? (
+        <HistoryDays
+          key={selectedCycle.id}
+          cycle={selectedCycle}
+          challenges={entries.challenges}
+          checkins={entries.checkins}
+          today={data.today}
+          displayName={displayName}
+          userId={userId}
+          setCheckin={data.setCheckin}
+          onOpenToday={onOpenToday}
+        />
+      ) : archived && "error" in archived ? (
+        <p role="alert" className="text-sm text-[var(--fail-deep)]">{archived.error} Use Refresh to retry.</p>
+      ) : (
+        <p role="status" className="text-sm text-[var(--muted)]">Loading cycle…</p>
+      )}
+    </div>
+  );
+}
+
+function HistoryDays({
+  cycle, challenges, checkins, today, displayName, userId, setCheckin, onOpenToday,
+}: {
+  cycle: ChallengeCycle;
+  challenges: Challenge[];
+  checkins: DailyCheckin[];
+  today: string;
+  displayName: DisplayName;
+  userId: string;
+  setCheckin: CycleData["setCheckin"];
+  onOpenToday: () => void;
+}) {
+  const dates = useMemo(() => cycleDates(cycle), [cycle]);
+  const [selected, setSelected] = useState("");
   const { fire, burstKey } = useSuccessBurst();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const activeDate = dates.includes(selected)
     ? selected
     : dates.includes(today)
       ? today
-      : (dates[0] ?? today);
+      : (today > cycle.end_date ? cycle.end_date : cycle.start_date);
 
   const mine = useMemo(
     () => challenges.filter((c) => challengeAppliesTo(c, displayName)),
     [challenges, displayName]
   );
-
-  if (!cycle) {
-    return (
-      <div className="rounded-2xl border border-dashed border-[var(--line)] px-5 py-10 text-center">
-        <h2 className="font-[family-name:var(--font-display)] text-2xl text-[var(--ink)]">
-          No history
-        </h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">An active cycle is required.</p>
-      </div>
-    );
-  }
 
   const editable = isDayEditable(cycle, activeDate, today);
   const progress = dayProgress(checkins, challenges, displayName, activeDate);
@@ -64,6 +159,7 @@ export function HistoryView({
     status: "completed" | "failed" | "pending"
   ) => {
     setBusyId(challengeId);
+    setError(null);
     try {
       await setCheckin({
         challenge_id: challengeId,
@@ -72,28 +168,17 @@ export function HistoryView({
         status,
       });
       if (status === "completed") fire();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save check-in.");
     } finally {
       setBusyId(null);
     }
   };
 
   return (
-    <div className="space-y-6 pb-28">
+    <>
       <SuccessBurst burstKey={burstKey} />
-      <header>
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">
-            History · {cycle.name}
-          </p>
-          <RefreshButton onRefresh={refresh} />
-        </div>
-        <h1 className="mt-2 font-[family-name:var(--font-display)] text-4xl tracking-tight text-[var(--ink)]">
-          Browse days
-        </h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">
-          Past days lock after midnight. Only today stays editable.
-        </p>
-      </header>
+      {error && <p role="alert" className="text-sm text-[var(--fail-deep)]">{error}</p>}
 
       <div className="overflow-x-auto pb-1">
         <div className="flex min-w-max gap-2">
@@ -106,6 +191,8 @@ export function HistoryView({
               <button
                 key={date}
                 type="button"
+                aria-pressed={isSelected}
+                aria-label={`Day ${n}, ${formatDayLabel(date)}, ${p.done} of ${p.total} completed`}
                 onClick={() => setSelected(date)}
                 className={cn(
                   "flex w-14 flex-col items-center rounded-xl border px-1 py-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
@@ -141,7 +228,7 @@ export function HistoryView({
               Day {cycleDayNumber(cycle, activeDate)} · {progress.done}/{progress.total} for you
             </p>
           </div>
-                          {!editable && (
+          {!editable && (
             <span className="text-xs font-semibold text-[var(--muted)]">
               {activeDate < today ? "Locked" : "Read-only"}
             </span>
@@ -151,6 +238,7 @@ export function HistoryView({
         <ul className="mt-4 space-y-3">
           {mine.map((challenge) => {
             const status = statusOf(checkins, challenge.id, userId, activeDate);
+            const proof = getCheckin(checkins, challenge.id, userId, activeDate)?.proof_url;
             const target = proteinTarget(challenge, displayName);
             const otherName: DisplayName = displayName === "Ali" ? "Hajar" : "Ali";
             const otherApplies = challengeAppliesTo(challenge, otherName);
@@ -174,20 +262,29 @@ export function HistoryView({
                   </div>
                   <StatusBadge status={status} compact />
                 </div>
+                {proof && status === "completed" && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={proof}
+                    alt={`${challenge.title} proof`}
+                    loading="lazy"
+                    className="mt-3 max-h-48 w-full rounded-xl object-cover"
+                  />
+                )}
                 {editable && (
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <Button
                       size="sm"
                       variant="success"
-                      disabled={busyId === challenge.id}
-                      onClick={() => void onStatus(challenge.id, "completed")}
+                      disabled={busyId !== null}
+                      onClick={() => challengeNeedsProof(challenge) ? onOpenToday() : void onStatus(challenge.id, "completed")}
                     >
-                      Done
+                      {challengeNeedsProof(challenge) ? "Add photo" : "Done"}
                     </Button>
                     <Button
                       size="sm"
                       variant="danger"
-                      disabled={busyId === challenge.id}
+                      disabled={busyId !== null}
                       onClick={() => void onStatus(challenge.id, "failed")}
                     >
                       Fail
@@ -195,7 +292,7 @@ export function HistoryView({
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={busyId === challenge.id}
+                      disabled={busyId !== null}
                       onClick={() => void onStatus(challenge.id, "pending")}
                     >
                       Clear
@@ -207,6 +304,6 @@ export function HistoryView({
           })}
         </ul>
       </section>
-    </div>
+    </>
   );
 }

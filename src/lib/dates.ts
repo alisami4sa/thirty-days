@@ -5,6 +5,10 @@ export function todayISO(date = new Date()): string {
   return format(date, "yyyy-MM-dd");
 }
 
+export function cycleEndDate(start: string): string {
+  return todayISO(addDays(parseISO(start), 29));
+}
+
 export function formatDayLabel(iso: string): string {
   return format(parseISO(iso), "EEE d MMM");
 }

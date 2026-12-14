@@ -59,7 +59,7 @@ export function AppShell() {
             )}
             {tab === "board" && <BoardView data={data} displayName={displayName} />}
             {tab === "history" && (
-              <HistoryView data={data} displayName={displayName} userId={userId} />
+              <HistoryView data={data} displayName={displayName} userId={userId} onOpenToday={() => setTab("today")} />
             )}
             {tab === "settings" && (
               <SettingsView data={data} displayName={displayName} />
