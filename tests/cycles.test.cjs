@@ -102,6 +102,7 @@ test("local rollover and reset preserve archived check-ins", () => {
     assert.deepEqual(localDb.getCheckins(first.id), [checkin]);
     assert.deepEqual(localDb.getCheckins(second.id), []);
     assert.deepEqual(localDb.getNotes(), []);
+    assert.equal(localDb.getActiveCycle().name, "Next");
     assert.equal(localDb.getActiveCycle().end_date, "2026-11-30");
   } finally {
     delete global.window;

@@ -247,7 +247,6 @@ export const localDb = {
     if (!active) throw new Error("No active cycle");
     active.start_date = startDate;
     active.end_date = cycleEndDate(startDate);
-    active.name = "Cycle 1";
     db.checkins = db.checkins.filter((c) => c.cycle_id !== active.id);
     db.notes = [];
     write(db);
