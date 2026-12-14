@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "tsc --module commonjs --target es2022 --skipLibCheck --strict --outDir node_modules/.cache/thirty-days-tests src/lib/dates.ts src/lib/insights.ts src/lib/local-db.ts src/lib/proof.ts && node --test tests/*.test.cjs",
+    "test": "tsc --module node16 --target es2022 --skipLibCheck --strict --outDir node_modules/.cache/thirty-days-tests src/lib/dates.ts src/lib/insights.ts src/lib/local-db.ts src/lib/proof.ts && node --test tests/*.test.cjs",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.19.1",
+    "heic-to": "^1.6.7",
     "lucide-react": "^0.525.0",
     "next": "^15.5.29",
     "react": "^19.1.0",

@@ -1,4 +1,5 @@
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
+const MAX_PROOF_SIZE = 5 * 1024 * 1024;
 
 function textAt(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(...bytes.subarray(offset, offset + 4));
@@ -17,8 +18,8 @@ function isHeif(bytes: Uint8Array): boolean {
   return false;
 }
 
-export async function validateProof(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) throw new Error("Choose a photo under 5 MB.");
+export async function proofExtension(file: File): Promise<string> {
+  if (file.size > MAX_PROOF_SIZE) throw new Error("Choose a photo under 5 MB.");
   const bytes = new Uint8Array(await file.slice(0, 512).arrayBuffer());
   const startsWith = (...signature: number[]) => signature.every((byte, index) => bytes[index] === byte);
   switch (file.type) {
@@ -40,4 +41,39 @@ export async function validateProof(file: File): Promise<string> {
       throw new Error("Choose a JPEG, PNG, WebP, HEIC, or HEIF image.");
   }
   throw new Error("The photo contents do not match its file type.");
+}
+
+async function decodeImage(file: File): Promise<void> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function prepareProof(file: File): Promise<{ file: File; extension: string }> {
+  const extension = await proofExtension(file);
+  try {
+    await decodeImage(file);
+    return { file, extension };
+  } catch {
+    if (extension !== "heic" && extension !== "heif") {
+      throw new Error("Could not decode this photo. Choose another image.");
+    }
+  }
+
+  let converted: File;
+  try {
+    const { heicTo } = await import("heic-to/csp");
+    const blob = await heicTo({ blob: file, type: "image/jpeg", quality: 0.8 });
+    converted = new File([blob], "photo.jpg", { type: "image/jpeg" });
+    await decodeImage(converted);
+  } catch {
+    throw new Error("Could not decode this photo. Try exporting it as a JPEG, PNG, or WebP image.");
+  }
+  if (converted.size > MAX_PROOF_SIZE) throw new Error("Choose a photo under 5 MB after conversion.");
+  return { file: converted, extension: "jpg" };
 }

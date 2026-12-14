@@ -12,7 +12,7 @@ import type {
 import { USER_IDS } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 import { assertCheckinAllowed } from "@/lib/insights";
-import { validateProof } from "@/lib/proof";
+import { prepareProof } from "@/lib/proof";
 
 type CycleEntries = {
   challenges: Challenge[];
@@ -282,10 +282,10 @@ export function useCycleData(): CycleData {
         status: "completed",
         proof_url: input.file.type,
       });
-      const extension = await validateProof(input.file);
+      const { file, extension } = await prepareProof(input.file);
 
       if (mode === "local") {
-        const dataUrl = await fileToDataUrl(input.file);
+        const dataUrl = await fileToDataUrl(file);
         await setCheckin({
           challenge_id: input.challenge_id,
           user_id: input.user_id,
@@ -302,7 +302,7 @@ export function useCycleData(): CycleData {
       const path = `${cycle.id}/${input.user_id}/${input.date}-${input.challenge_id}.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from("proofs")
-        .upload(path, input.file, { upsert: true, contentType: input.file.type });
+        .upload(path, file, { upsert: true, contentType: file.type });
       if (uploadError) throw new Error(uploadError.message);
 
       const { data } = supabase.storage.from("proofs").getPublicUrl(path);
