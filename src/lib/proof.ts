@@ -3,12 +3,18 @@ import type { DailyCheckin } from "./types";
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
 const MAX_PROOF_SIZE = 5 * 1024 * 1024;
 
-export function newProofPath(
+export function proofPath(
   cycleId: string,
   { user_id, date, challenge_id }: Pick<DailyCheckin, "user_id" | "date" | "challenge_id">,
   extension: string
 ): string {
-  return `${cycleId}/${user_id}/${date}-${challenge_id}-${crypto.randomUUID()}.${extension}`;
+  return `${cycleId}/${user_id}/${date}-${challenge_id}.${extension}`;
+}
+
+export function versionProofUrl(publicUrl: string): string {
+  const url = new URL(publicUrl);
+  url.search = `?v=${Date.now()}`;
+  return url.href;
 }
 
 function textAt(bytes: Uint8Array, offset: number): string {

@@ -12,7 +12,7 @@ import type {
 import { USER_IDS } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 import { assertCheckinAllowed } from "@/lib/insights";
-import { newProofPath, prepareProof } from "@/lib/proof";
+import { prepareProof, proofPath, versionProofUrl } from "@/lib/proof";
 
 type CycleEntries = {
   challenges: Challenge[];
@@ -299,14 +299,14 @@ export function useCycleData(): CycleData {
       const supabase = getSupabase();
       if (!supabase) throw new Error("Supabase not configured");
 
-      const path = newProofPath(cycle.id, input, extension);
+      const path = proofPath(cycle.id, input, extension);
       const { error: uploadError } = await supabase.storage
         .from("proofs")
-        .upload(path, file, { contentType: file.type });
+        .upload(path, file, { upsert: true, contentType: file.type });
       if (uploadError) throw new Error(uploadError.message);
 
       const { data } = supabase.storage.from("proofs").getPublicUrl(path);
-      const url = data.publicUrl;
+      const url = versionProofUrl(data.publicUrl);
       await setCheckin({
         challenge_id: input.challenge_id,
         user_id: input.user_id,

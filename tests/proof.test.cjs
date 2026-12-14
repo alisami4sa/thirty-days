@@ -1,15 +1,20 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createClient } = require("@supabase/supabase-js");
-const { newProofPath, prepareProof, proofExtension } = require("../node_modules/.cache/thirty-days-tests/proof.js");
+const { prepareProof, proofExtension, proofPath, versionProofUrl } = require("../node_modules/.cache/thirty-days-tests/proof.js");
 
-test("replacing a JPEG proof with another JPEG produces a new public URL", () => {
+test("replacing a JPEG proof changes the saved URL but reuses the storage path", (t) => {
   const storage = createClient("http://127.0.0.1:1", "unused").storage.from("proofs");
   const checkin = { user_id: "ali", date: "2026-11-01", challenge_id: "gym" };
-  const first = storage.getPublicUrl(newProofPath("cycle", checkin, "jpg")).data.publicUrl;
-  const replacement = storage.getPublicUrl(newProofPath("cycle", checkin, "jpg")).data.publicUrl;
-  assert.match(replacement, /\/proofs\/cycle\/ali\/2026-11-01-gym-[^/]+\.jpg$/);
-  assert.notEqual(replacement, first);
+  const path = proofPath("cycle", checkin, "jpg");
+  assert.equal(path, "cycle/ali/2026-11-01-gym.jpg");
+  const baseUrl = storage.getPublicUrl(path).data.publicUrl;
+  t.mock.method(Date, "now", () => 100, { times: 1 });
+  const first = versionProofUrl(baseUrl);
+  t.mock.method(Date, "now", () => 200, { times: 1 });
+  const replacement = versionProofUrl(first + "&old=1");
+  assert.equal(first, baseUrl + "?v=100");
+  assert.equal(replacement, baseUrl + "?v=200");
 });
 
 test("photo proof accepts supported image signatures", async () => {
