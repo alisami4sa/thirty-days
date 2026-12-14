@@ -1,4 +1,4 @@
-import { addDays, format } from "date-fns";
+import { cycleEndDate, todayISO } from "./dates";
 import type {
   Challenge,
   ChallengeCycle,
@@ -26,8 +26,8 @@ function uid(): string {
 }
 
 function defaultDb(): LocalDb {
-  const start = format(new Date(), "yyyy-MM-dd");
-  const end = format(addDays(new Date(), 29), "yyyy-MM-dd");
+  const start = todayISO();
+  const end = cycleEndDate(start);
   const cycleId = uid();
 
   const cycle: ChallengeCycle = {
@@ -191,7 +191,7 @@ export const localDb = {
     db.cycles = db.cycles.map((c) =>
       c.status === "active" ? { ...c, status: "archived" as const } : c
     );
-    const end = format(addDays(new Date(opts.start_date + "T12:00:00"), 29), "yyyy-MM-dd");
+    const end = cycleEndDate(opts.start_date);
     const cycle: ChallengeCycle = {
       id: uid(),
       name: opts.name,
@@ -241,16 +241,13 @@ export const localDb = {
   },
 
   /** Wipe check-ins + notes and restart the active cycle from today. */
-  resetFreshStart(startDate = format(new Date(), "yyyy-MM-dd")) {
+  resetFreshStart(startDate = todayISO()) {
     const db = read();
     const active = db.cycles.find((c) => c.status === "active");
-    if (active) {
-      active.start_date = startDate;
-      active.end_date = format(addDays(new Date(startDate + "T12:00:00"), 29), "yyyy-MM-dd");
-      db.checkins = db.checkins.filter((c) => c.cycle_id !== active.id);
-    } else {
-      db.checkins = [];
-    }
+    if (!active) throw new Error("No active cycle");
+    active.start_date = startDate;
+    active.end_date = cycleEndDate(startDate);
+    db.checkins = db.checkins.filter((c) => c.cycle_id !== active.id);
     db.notes = [];
     write(db);
   },

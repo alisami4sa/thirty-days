@@ -5,7 +5,7 @@ import { format, parseISO } from "date-fns";
 import { motion } from "framer-motion";
 import type { Challenge, DisplayName } from "@/lib/types";
 import { challengeAppliesTo, proteinTarget } from "@/lib/types";
-import { cycleDayNumber, cycleTotalDays, formatDayLabel, todayISO } from "@/lib/dates";
+import { cycleDayNumber, cycleTotalDays, formatDayLabel, isDateInCycle } from "@/lib/dates";
 import { dayProgress, getCheckin, statusOf } from "@/lib/stats";
 import {
   aheadLine,
@@ -28,11 +28,10 @@ export function TodayView({
   displayName: DisplayName;
   userId: string;
 }) {
-  const { cycle, challenges, checkins, setCheckin, uploadProof, mode, lastSyncedAt, refresh } = data;
-  const today = todayISO();
+  const { cycle, challenges, checkins, setCheckin, uploadProof, mode, lastSyncedAt, refresh, today } = data;
   const { fire, burstKey } = useSuccessBurst();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [proofError, setProofError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [checkinError, setCheckinError] = useState<string | null>(null);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const mine = useMemo(
@@ -72,15 +71,15 @@ export function TodayView({
 
   const dayNum = cycleDayNumber(cycle, today);
   const total = cycleTotalDays(cycle);
-  const inCycle = today >= cycle.start_date && today <= cycle.end_date;
+  const inCycle = isDateInCycle(cycle, today);
 
-  const onStatus = async (challenge: Challenge, status: "completed" | "failed") => {
+  const onStatus = async (challenge: Challenge, status: "completed" | "failed" | "pending") => {
     if (status === "completed" && challengeNeedsProof(challenge)) {
       fileRefs.current[challenge.id]?.click();
       return;
     }
-    setBusyId(challenge.id);
-    setProofError(null);
+    setBusy(true);
+    setCheckinError(null);
     try {
       await setCheckin({
         challenge_id: challenge.id,
@@ -89,15 +88,17 @@ export function TodayView({
         status,
       });
       if (status === "completed") fire();
+    } catch (e) {
+      setCheckinError(e instanceof Error ? e.message : "Could not save check-in.");
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   };
 
   const onProofSelected = async (challenge: Challenge, file: File | null) => {
     if (!file) return;
-    setBusyId(challenge.id);
-    setProofError(null);
+    setBusy(true);
+    setCheckinError(null);
     try {
       await uploadProof({
         challenge_id: challenge.id,
@@ -107,13 +108,13 @@ export function TodayView({
       });
       fire();
     } catch (e) {
-      setProofError(
+      setCheckinError(
         e instanceof Error
           ? e.message
-          : "Could not upload proof. Run supabase/migrations/004_proofs.sql if needed."
+          : "Could not upload proof."
       );
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   };
 
@@ -157,9 +158,9 @@ export function TodayView({
         </p>
       )}
 
-      {proofError && (
-        <p className="rounded-xl bg-[var(--fail-soft)] px-4 py-3 text-sm text-[var(--fail-deep)]">
-          {proofError}
+      {checkinError && (
+        <p role="alert" className="rounded-xl bg-[var(--fail-soft)] px-4 py-3 text-sm text-[var(--fail-deep)]">
+          {checkinError}
         </p>
       )}
 
@@ -203,7 +204,7 @@ export function TodayView({
                 <StatusBadge status={status} />
               </div>
 
-              {checkin?.proof_url && (
+              {checkin?.proof_url && status === "completed" && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={checkin.proof_url}
@@ -221,9 +222,11 @@ export function TodayView({
                   accept="image/*"
                   capture="environment"
                   className="hidden"
-                  onChange={(e) =>
-                    void onProofSelected(challenge, e.target.files?.[0] ?? null)
-                  }
+                  onChange={(e) => {
+                    const file = e.currentTarget.files?.[0] ?? null;
+                    e.currentTarget.value = "";
+                    void onProofSelected(challenge, file);
+                  }}
                 />
               )}
 
@@ -231,7 +234,7 @@ export function TodayView({
                 <Button
                   variant="success"
                   size="lg"
-                  disabled={!inCycle || busyId === challenge.id}
+                  disabled={!inCycle || busy}
                   onClick={() => void onStatus(challenge, "completed")}
                   aria-label={`Mark ${challenge.title} completed`}
                 >
@@ -240,7 +243,7 @@ export function TodayView({
                 <Button
                   variant="danger"
                   size="lg"
-                  disabled={!inCycle || busyId === challenge.id}
+                  disabled={!inCycle || busy}
                   onClick={() => void onStatus(challenge, "failed")}
                   aria-label={`Mark ${challenge.title} failed`}
                 >
@@ -250,16 +253,9 @@ export function TodayView({
               {status !== "pending" && (
                 <button
                   type="button"
-                  className="mt-2 w-full py-2 text-center text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                  onClick={() =>
-                    void setCheckin({
-                      challenge_id: challenge.id,
-                      user_id: userId,
-                      date: today,
-                      status: "pending",
-                      proof_url: null,
-                    })
-                  }
+                  className="mt-2 w-full py-2 text-center text-xs font-semibold text-[var(--muted)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50"
+                  disabled={!inCycle || busy}
+                  onClick={() => void onStatus(challenge, "pending")}
                 >
                   Reset to pending
                 </button>
@@ -288,7 +284,7 @@ export function TodayView({
             <Button
               size="sm"
               variant="success"
-              disabled={busyId === nextPending.id}
+              disabled={busy}
               onClick={() => {
                 document.getElementById(`challenge-${nextPending.id}`)?.scrollIntoView({
                   behavior: "smooth",
@@ -302,7 +298,7 @@ export function TodayView({
             <Button
               size="sm"
               variant="danger"
-              disabled={busyId === nextPending.id}
+              disabled={busy}
               onClick={() => void onStatus(nextPending, "failed")}
             >
               Fail

@@ -101,9 +101,7 @@ export function SettingsView({
   }, []);
 
   const [drafts, setDrafts] = useState<DraftChallenge[]>(() => challenges.map(toDraft));
-  const [cycleName, setCycleName] = useState(
-    () => `Cycle ${(cycles?.length ?? 0) + 1}`
-  );
+  const [cycleName, setCycleName] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +186,8 @@ export function SettingsView({
               },
             ],
       });
-      setMessage("New cycle started. Previous cycle archived.");
+      setCycleName("");
+      setMessage(cycle ? "New cycle started. Previous cycle archived." : "New cycle started.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start cycle");
     } finally {
@@ -524,6 +523,7 @@ export function SettingsView({
           <Input
             id="cycle-name"
             value={cycleName}
+            placeholder={`Cycle ${cycles.length + 1}`}
             onChange={(e) => setCycleName(e.target.value)}
           />
         </div>
@@ -537,7 +537,8 @@ export function SettingsView({
             <AlertDialogHeader>
               <AlertDialogTitle>Start a new 30-day cycle?</AlertDialogTitle>
               <AlertDialogDescription>
-                The current cycle will be archived. Past check-ins remain available in history via archived cycles in the database. New check-ins begin today.
+                {cycle ? "The current cycle will be archived and available in History. " : ""}
+                New check-ins begin today.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -555,7 +556,7 @@ export function SettingsView({
           Reset
         </h2>
         <p className="text-sm text-[var(--fail-deep)]/90">
-          Wipe all check-ins and notes, and restart the active cycle from today (Day 1/30). Challenges stay. Use this once you&apos;re both ready to start for real.
+          Clear the active cycle’s check-ins and all partner notes, then restart from today (Day 1/30). Challenges and archived cycles stay.
         </p>
         <AlertDialog>
           <AlertDialogTrigger asChild>
@@ -565,9 +566,9 @@ export function SettingsView({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Reset everything?</AlertDialogTitle>
+              <AlertDialogTitle>Reset the active cycle?</AlertDialogTitle>
               <AlertDialogDescription>
-                This deletes all check-ins and notes for both of you, and sets the cycle to start today. Challenges are kept. This cannot be undone.
+                Both profiles’ check-ins in this cycle and all partner notes will be deleted. Archived cycles and challenges are kept. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -1,7 +1,7 @@
 import { format, parseISO, subDays } from "date-fns";
 import type { Challenge, ChallengeCycle, DailyCheckin, DisplayName } from "./types";
 import { challengeAppliesTo, USER_IDS } from "./types";
-import { cycleDates, todayISO } from "./dates";
+import { cycleDates, isDateInCycle, todayISO } from "./dates";
 import { dayProgress, statusOf } from "./stats";
 
 export function isPastDay(dateISO: string, today = todayISO()): boolean {
@@ -15,8 +15,47 @@ export function isDayEditable(
   today = todayISO()
 ): boolean {
   if (cycle.status !== "active") return false;
-  if (dateISO < cycle.start_date || dateISO > cycle.end_date) return false;
-  return dateISO === today;
+  return isDateInCycle(cycle, dateISO) && dateISO === today;
+}
+
+export function historyDay(
+  checkins: DailyCheckin[],
+  challenges: Challenge[],
+  name: DisplayName,
+  date: string
+) {
+  const byChallenge = new Map(
+    checkins.filter((row) => row.date === date && row.user_id === USER_IDS[name])
+      .map((row) => [row.challenge_id, row])
+  );
+  const entries = challenges.flatMap((challenge) => {
+    const applies = challengeAppliesTo(challenge, name);
+    const checkin = byChallenge.get(challenge.id);
+    return applies || checkin ? [{ challenge, applies, checkin }] : [];
+  });
+  return {
+    entries,
+    done: entries.filter(({ checkin }) => checkin?.status === "completed").length,
+    total: entries.length,
+  };
+}
+
+export function assertCheckinAllowed(
+  cycle: ChallengeCycle,
+  challenge: Challenge | undefined,
+  input: Pick<DailyCheckin, "date" | "user_id" | "status" | "proof_url">,
+  today = todayISO()
+) {
+  if (!isDayEditable(cycle, input.date, today)) {
+    throw new Error("Only today in the active cycle can be edited.");
+  }
+  const user = (Object.keys(USER_IDS) as DisplayName[]).find((name) => USER_IDS[name] === input.user_id);
+  if (!challenge || challenge.cycle_id !== cycle.id || !user || !challengeAppliesTo(challenge, user)) {
+    throw new Error("This challenge is not enabled for your profile.");
+  }
+  if (input.status === "completed" && challengeNeedsProof(challenge) && !input.proof_url) {
+    throw new Error("Add a photo to complete this challenge.");
+  }
 }
 
 export function aheadLine(
@@ -59,7 +98,6 @@ export function buildWeeklySummary(
     let completed = 0;
     let total = 0;
     let perfectDays = 0;
-    const relevant = challenges.filter((c) => challengeAppliesTo(c, name));
     for (const date of dates) {
       const p = dayProgress(checkins, challenges, name, date);
       completed += p.done;
@@ -133,8 +171,8 @@ export function checkinsToCsv(
     .map((r) =>
       r
         .map((cell) => {
-          const v = String(cell);
-          if (/[",\n]/.test(v)) return `"${v.replace(/"/g, '""')}"`;
+          const v = /^[\s]*[=+@-]|^[\t\r\n]/.test(cell) ? `'${cell}` : cell;
+          if (/[",\r\n]/.test(v)) return `"${v.replace(/"/g, '""')}"`;
           return v;
         })
         .join(",")
