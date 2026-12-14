@@ -1,5 +1,15 @@
+import type { DailyCheckin } from "./types";
+
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
 const MAX_PROOF_SIZE = 5 * 1024 * 1024;
+
+export function newProofPath(
+  cycleId: string,
+  { user_id, date, challenge_id }: Pick<DailyCheckin, "user_id" | "date" | "challenge_id">,
+  extension: string
+): string {
+  return `${cycleId}/${user_id}/${date}-${challenge_id}-${crypto.randomUUID()}.${extension}`;
+}
 
 function textAt(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(...bytes.subarray(offset, offset + 4));

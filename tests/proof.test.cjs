@@ -1,6 +1,16 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { prepareProof, proofExtension } = require("../node_modules/.cache/thirty-days-tests/proof.js");
+const { createClient } = require("@supabase/supabase-js");
+const { newProofPath, prepareProof, proofExtension } = require("../node_modules/.cache/thirty-days-tests/proof.js");
+
+test("replacing a JPEG proof with another JPEG produces a new public URL", () => {
+  const storage = createClient("http://127.0.0.1:1", "unused").storage.from("proofs");
+  const checkin = { user_id: "ali", date: "2026-11-01", challenge_id: "gym" };
+  const first = storage.getPublicUrl(newProofPath("cycle", checkin, "jpg")).data.publicUrl;
+  const replacement = storage.getPublicUrl(newProofPath("cycle", checkin, "jpg")).data.publicUrl;
+  assert.match(replacement, /\/proofs\/cycle\/ali\/2026-11-01-gym-[^/]+\.jpg$/);
+  assert.notEqual(replacement, first);
+});
 
 test("photo proof accepts supported image signatures", async () => {
   for (const [name, type, bytes] of [
