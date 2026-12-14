@@ -12,6 +12,7 @@ import type {
 import { USER_IDS } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 import { assertCheckinAllowed } from "@/lib/insights";
+import { validateProof } from "@/lib/proof";
 
 type CycleEntries = {
   challenges: Challenge[];
@@ -281,9 +282,7 @@ export function useCycleData(): CycleData {
         status: "completed",
         proof_url: input.file.type,
       });
-      const extension = PROOF_EXTENSIONS[input.file.type];
-      if (!extension) throw new Error("Choose a JPEG, PNG, WebP, HEIC, or HEIF image.");
-      if (input.file.size > 5 * 1024 * 1024) throw new Error("Choose a photo under 5 MB.");
+      const extension = await validateProof(input.file);
 
       if (mode === "local") {
         const dataUrl = await fileToDataUrl(input.file);
@@ -445,14 +444,6 @@ export function useCycleData(): CycleData {
     resetFreshStart,
   };
 }
-
-const PROOF_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "image/heif": "heif",
-};
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
